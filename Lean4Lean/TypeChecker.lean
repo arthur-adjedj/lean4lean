@@ -139,7 +139,7 @@ structure Methods where
 
 abbrev RecM := ReaderT Methods M
 
-def callStackToStr : M String := do 
+def callStackToStr : M String := do
   let l := (← readThe Context).callStack.map fun d => s!"{d.1}/{d.2.1}"
   pure $ s!"{l}"
 
@@ -584,14 +584,6 @@ def unfoldDefinition (env : Kernel.Environment) (e : Expr) : Option Expr := do
   else
     unfoldDefinitionCore env e
 
-def reduceNative (_env : Kernel.Environment) (e : Expr) : Except Kernel.Exception (Option Expr) := do
-  let .app f (.const c _) := e | return none
-  if f == .const ``reduceBool [] then
-    throw <| .other s!"lean4lean does not support 'reduceBool {c}' reduction"
-  else if f == .const ``reduceNat [] then
-    throw <| .other s!"lean4lean does not support 'reduceNat {c}' reduction"
-  return none
-
 def rawNatLitExt? (e : Expr) : Option Nat := if e == .natZero then some 0 else e.rawNatLit?
 
 def reduceBinNatOp (f : Nat → Nat → Nat) (a b : Expr) : RecM (Option Expr) := do
@@ -655,7 +647,6 @@ def whnf' (e : Expr) : RecM Expr := do
   | fuel+1 => do
     let env ← getKEnv
     let t' ← whnfCore' t
-    if let some t ← reduceNative env t' then return t
     if let some t ← reduceNat t' then return t
     let some t := unfoldDefinition env t' | return t'
     loop t fuel
@@ -714,10 +705,10 @@ def quickIsDefEq (t s : Expr) (useHash := false) : RecM LBool := do
   | .lam .., .lam .. => toLBoolM <| isDefEqLambda t s
   | .fvar idt, .fvar ids => isDefEqFVar idt ids
   | .forallE .., .forallE .. => toLBoolM <| isDefEqForall t s
-  | .sort a1, .sort a2 => pure (a1.isEquiv a2).toLBool
+  | .sort a1, .sort a2 => pure <| Bool.toLBool (a1.isEquiv a2)
   | .mdata _ a1, .mdata _ a2 => toLBoolM <| isDefEq 60 a1 a2
   | .mvar .., .mvar .. => unreachable!
-  | .lit a1, .lit a2 => pure (a1 == a2).toLBool
+  | .lit a1, .lit a2 => pure <| Bool.toLBool (a1 == a2)
   | _, _ => return .undef
 
 def isDefEqArgs (t s : Expr) : RecM Bool := do
@@ -773,7 +764,7 @@ def isDefEqProofIrrel (t s : Expr) : RecM LBool := do
   let ret ← toLBoolM <| isDefEq 67 tType (← inferType 35 s)
   return ret
   -- pure .undef
-  
+
 def failedBefore (failure : Std.HashSet (Expr × Expr)) (t s : Expr) : Bool :=
   if t.hash < s.hash then
     failure.contains (t, s)
@@ -856,11 +847,6 @@ def lazyDeltaReduction (tn sn : Expr) : RecM ReductionStatus := loop tn sn 1000 
         return .bool (← isDefEqCore 37 tn' sn)
       else if let some sn' ← reduceNat sn then
         return .bool (← isDefEqCore 38 tn sn')
-    let env ← getKEnv
-    if let some tn' ← reduceNative env tn then
-      return .bool (← isDefEqCore 39 tn' sn)
-    else if let some sn' ← reduceNative env sn then
-      return .bool (← isDefEqCore 40 tn sn')
     match ← lazyDeltaReductionStep tn sn with
     | .continue tn sn => loop tn sn fuel
     | r => return r

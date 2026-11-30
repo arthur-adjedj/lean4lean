@@ -241,7 +241,7 @@ and add it to the environment.
 partial def replayConstant (name : Name) (addDeclFn' : Declaration → M Unit) (printProgress? : Bool := false) (op : String := "typecheck") : M Unit := do
   if (← get).aborted.contains name then
     return
-  let postAddDecl n := do
+  let postAddDecl _n := do
     modify fun s => {s with numChecked := s.numChecked + 1}
     if printProgress? then
       printProgress op
@@ -265,7 +265,7 @@ partial def replayConstant (name : Name) (addDeclFn' : Declaration → M Unit) (
               let newV := {v with name := ci.name}
               let newCi := ConstantInfo.defnInfo newV
               (newCi, Declaration.defnDecl newV)
-            | .thmInfo      v => 
+            | .thmInfo      v =>
               let newV := {v with name := ci.name}
               let newCi := ConstantInfo.thmInfo newV
               (newCi, Declaration.thmDecl newV)
@@ -289,7 +289,6 @@ partial def replayConstant (name : Name) (addDeclFn' : Declaration → M Unit) (
           { s with aborted := s.aborted.insert name }
         IO.println s!"\n{name} aborted due to aborted dependencies"
         return
-      
       addDeclFn' newDecl
     catch e =>
       match e with
@@ -393,10 +392,11 @@ variable (addDeclFn : Declaration → M Unit)
 open private Lean.Environment.mk from Lean.Environment
 open private Lean.Kernel.Environment.extensions from Lean.Environment
 open private Lean.Kernel.Environment.irBaseExts from Lean.Environment
+open private Lean.Kernel.Environment.extGens from Lean.Environment
 open private Lean.Kernel.Environment.mk from Lean.Environment
 
 def _root_.Lean.Kernel.Environment.withConsts (env : Kernel.Environment) (f : ConstMap → ConstMap): Kernel.Environment :=
-  Lean.Kernel.Environment.mk (f env.constants) env.quotInit env.diagnostics env.const2ModIdx (Lean.Kernel.Environment.extensions env) (Lean.Kernel.Environment.irBaseExts env) env.header
+  Lean.Kernel.Environment.mk (f env.constants) env.quotInit env.diagnostics env.const2ModIdx (Lean.Kernel.Environment.extensions env) (Lean.Kernel.Environment.irBaseExts env) (Lean.Kernel.Environment.extGens env) (Lean.Kernel.Environment.trackedGen env) env.header
 
 def _root_.Lean.Kernel.Environment.toMap₁ (env : Kernel.Environment) : Kernel.Environment :=
   let newMap₁ := env.constants.map₂.foldl (init := env.constants.map₁) fun acc n c => acc.insert n c
@@ -429,7 +429,7 @@ def replay (ctx : Context) (_env : Kernel.Environment) (decl : Option Name := no
             if not ((← get).aborted.contains n) then
               replayConstant n addDeclFn printProgress op
           catch
-          | e => 
+          | e =>
             IO.eprintln s!"Error {op}ing constant `{n}`: {e.toString}"
             throw e
         for n in remaining do

@@ -101,8 +101,8 @@ def checkPrimitiveDef (env : Kernel.Environment) (v : DefinitionVal) : M Bool :=
   | _ => return false
   return true
 
-def checkPrimitiveInductive (env : Kernel.Environment) (lparams : List Name) (nparams : Nat)
-    (types : List InductiveType) (isUnsafe : Bool) (opts : TypeCheckerOpts) : Except Kernel.Exception Bool := do
+def checkPrimitiveInductive (_env : Kernel.Environment) (lparams : List Name) (nparams : Nat)
+    (types : List InductiveType) (isUnsafe : Bool) (_opts : TypeCheckerOpts) : Except Kernel.Exception Bool := do
   unless !isUnsafe && lparams.isEmpty && nparams == 0 do return false
   let [type] := types | return false
   unless type.type == .sort (.succ .zero) do return false

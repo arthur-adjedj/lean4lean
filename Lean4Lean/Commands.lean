@@ -9,6 +9,7 @@ namespace Lean4Lean
 open private Lean.Environment.mk from Lean.Environment
 open private Lean.Kernel.Environment.mk from Lean.Environment
 open private Lean.Kernel.Environment.irBaseExts from Lean.Environment
+open private Lean.Kernel.Environment.extGens from Lean.Environment
 open private Lean.Kernel.Environment.extensions from Lean.Environment
 open private Lean.Environment.asyncConstsMap from Lean.Environment
 open private Lean.Environment.asyncCtx? from Lean.Environment
@@ -16,6 +17,7 @@ open private Lean.Environment.importRealizationCtx? from Lean.Environment
 open private Lean.Environment.localRealizationCtxMap from Lean.Environment
 open private Lean.Environment.serverBaseExts from Lean.Environment
 open private Lean.Environment.allRealizations from Lean.Environment
+open private Lean.Environment.synthCacheRaw? from Lean.Environment
 open private Lean.Environment.base from Lean.Environment
 open private Lean.VisibilityMap from Lean.Environment
 open private Lean.VisibilityMap.private from Lean.Environment
@@ -33,12 +35,13 @@ def updateEnvHeaderImports (e : EnvironmentHeader) (imports : Array Import) : En
     imports
     (e.regions)
     (e.modules)
+    e.moduleNames
     (Lean.EnvironmentHeader.moduleName2Idx e)
     (e.importAllModules)
     (e.moduleData)
 
 def updateKEnvHeader (kernel : Kernel.Environment) (newHeader : EnvironmentHeader) : Kernel.Environment :=
-  Lean.Kernel.Environment.mk kernel.constants kernel.quotInit kernel.diagnostics (kernel.const2ModIdx) (Lean.Kernel.Environment.extensions kernel) (Lean.Kernel.Environment.irBaseExts kernel) newHeader
+  Lean.Kernel.Environment.mk kernel.constants kernel.quotInit kernel.diagnostics (kernel.const2ModIdx) (Lean.Kernel.Environment.extensions kernel) (Lean.Kernel.Environment.irBaseExts kernel) (Lean.Kernel.Environment.extGens kernel) (Lean.Kernel.Environment.trackedGen kernel) newHeader
 
 def updateEnvHeader (env : Environment) (newHeader : EnvironmentHeader) : Environment :=
   let base := Lean.Environment.base env
@@ -47,16 +50,16 @@ def updateEnvHeader (env : Environment) (newHeader : EnvironmentHeader) : Enviro
   let pub := Lean.VisibilityMap.public base
   let newPub := updateKEnvHeader pub newHeader
   let newBase := Lean.VisibilityMap.mk newPrv newPub
-  Lean.Environment.mk newBase (Lean.Environment.serverBaseExts env) (Lean.Environment.checked env) (Lean.Environment.asyncConstsMap env) (Lean.Environment.asyncCtx? env) (Lean.Environment.importRealizationCtx? env) (Lean.Environment.localRealizationCtxMap env) (Lean.Environment.allRealizations env) (env.isExporting)
+  Lean.Environment.mk newBase (Lean.Environment.serverBaseExts env) (Lean.Environment.checked env) (Lean.Environment.asyncConstsMap env) (Lean.Environment.asyncCtx? env) (Lean.Environment.importRealizationCtx? env) (Lean.Environment.localRealizationCtxMap env) (Lean.Environment.allRealizations env) (env.isExporting) env.isRecordingDeps (Lean.Environment.synthCacheRaw? env) env.declChangeLog env.recordingConstGen env.constAddedGens env.constGen
 
 def updateBaseAfterKernelAdd (env : Environment) (kernel : Kernel.Environment) : Environment :=
-  let newKernel := Lean.Kernel.Environment.mk kernel.constants kernel.quotInit kernel.diagnostics (env.toKernelEnv.const2ModIdx) (Lean.Kernel.Environment.extensions env.toKernelEnv) (Lean.Kernel.Environment.irBaseExts env.toKernelEnv) (env.toKernelEnv.header)
-  Lean.Environment.mk (Lean.VisibilityMap.mk newKernel newKernel) (Lean.Environment.serverBaseExts env) (.pure newKernel) (Lean.Environment.asyncConstsMap env) (Lean.Environment.asyncCtx? env) (Lean.Environment.importRealizationCtx? env) (Lean.Environment.localRealizationCtxMap env) (Lean.Environment.allRealizations env) (env.isExporting)
+  let newKernel := Lean.Kernel.Environment.mk kernel.constants kernel.quotInit kernel.diagnostics (env.toKernelEnv.const2ModIdx) (Lean.Kernel.Environment.extensions env.toKernelEnv) (Lean.Kernel.Environment.irBaseExts env.toKernelEnv) (Lean.Kernel.Environment.extGens kernel) (Lean.Kernel.Environment.trackedGen kernel) (env.toKernelEnv.header)
+  Lean.Environment.mk (Lean.VisibilityMap.mk newKernel newKernel) (Lean.Environment.serverBaseExts env) (.pure newKernel) (Lean.Environment.asyncConstsMap env) (Lean.Environment.asyncCtx? env) (Lean.Environment.importRealizationCtx? env) (Lean.Environment.localRealizationCtxMap env) (Lean.Environment.allRealizations env) (env.isExporting) env.isRecordingDeps (Lean.Environment.synthCacheRaw? env) env.declChangeLog env.recordingConstGen env.constAddedGens env.constGen
 
-def updateConst2ModIdx (env : Kernel.Environment) (const2ModIdx : Std.HashMap Name ModuleIdx) : Kernel.Environment := Id.run $ do
-  let mut newConst2ModIdx := env.const2ModIdx.union const2ModIdx
-  let newKernel := Lean.Kernel.Environment.mk env.constants env.quotInit env.diagnostics newConst2ModIdx (Lean.Kernel.Environment.extensions env) (Lean.Kernel.Environment.irBaseExts env) (env.header)
-  pure newKernel
+def updateConst2ModIdx (env : Kernel.Environment) (const2ModIdx : Std.HashMap Name ModuleIdx) : Kernel.Environment :=
+  let newConst2ModIdx := env.const2ModIdx.union const2ModIdx
+  let newKernel := Lean.Kernel.Environment.mk env.constants env.quotInit env.diagnostics newConst2ModIdx (Lean.Kernel.Environment.extensions env) (Lean.Kernel.Environment.irBaseExts env) (Lean.Kernel.Environment.extGens env) (Lean.Kernel.Environment.trackedGen env) (env.header)
+  newKernel
 
 def getDepConstsEnv (env : Environment) (consts : Array Name) (overrides : Std.HashMap Name ConstantInfo) : IO $ Std.HashMap Name ConstantInfo := do
   let mut (_, {map := map, ..}) ← ((Deps.namedConstDeps consts).toIO { options := default, fileName := "", fileMap := default } {env} {env, overrides})
@@ -121,9 +124,9 @@ def checkConstants (env : Lean.Environment) (consts : Lean.NameSet) (addDeclFn :
           IO.FS.createDirAll outDir
           let outPath := outDir.join outName
           if dbgOnly && (← System.FilePath.pathExists outPath) then
-            let (mod, region) ← readModuleData outPath
+            let (mod, _region) ← readModuleData outPath
             let module := modEnv.mainModule
-            let (_, s) ← importModulesCore mod.imports |>.run 
+            let (_, s) ← importModulesCore mod.imports |>.run
             modEnv ← finalizeImport s mod.imports {} 0 false false
             for const in mod.constants do
               modEnv := updateBaseAfterKernelAdd modEnv (modEnv.toKernelEnv.add const)
@@ -157,9 +160,9 @@ def checkConstants (env : Lean.Environment) (consts : Lean.NameSet) (addDeclFn :
       let errConsts := errConsts.insert const
       pure (modEnv, skipConsts, errConsts, onlyConstsToTrans)
 
-  for const in initConsts do 
+  for const in initConsts do
     (modEnv, skipConsts, errConsts, onlyConstsToTrans) ← loop const modEnv skipConsts errConsts onlyConstsToTrans false
-  for const in consts.toList do 
+  for const in consts.toList do
     (modEnv, skipConsts, errConsts, onlyConstsToTrans) ← loop const modEnv skipConsts errConsts onlyConstsToTrans printProgress
   pure (onlyConstsToTrans, modEnv)
 
